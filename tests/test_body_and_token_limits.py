@@ -9,7 +9,9 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from src.api.main import app
 from src.api.routes.completions import CompletionRequest
+from src.config import settings
 from src.middleware.body_limit import MaxBodySizeMiddleware
 from src.models.schemas import MAX_OUTPUT_TOKENS
 
@@ -49,6 +51,23 @@ def test_body_over_streamed_bytes_rejected():
 
     resp = client.post("/", content=chunks())
     assert resp.status_code == 413
+
+
+def test_streamed_oversize_body_is_413_on_the_real_app():
+    # FastAPI turns any error raised while it reads a JSON body into a 400, and
+    # BaseHTTPMiddleware wraps errors from a nested receive() in an
+    # ExceptionGroup, so the cap has to sit directly in front of the route.
+    chunk = b"x" * (1024 * 1024)
+
+    def chunks():
+        for _ in range(settings.max_body_bytes // len(chunk) + 2):
+            yield chunk
+
+    resp = TestClient(app).post(
+        "/v1/chat/completions", content=chunks(), headers={"X-API-Key": "dev-key-1"}
+    )
+    assert resp.status_code == 413
+    assert "limit" in resp.json()["detail"]
 
 
 def test_max_tokens_above_ceiling_rejected():
