@@ -18,6 +18,7 @@ from src.providers.base import (
     ProviderAuthError,
     ProviderError,
     ProviderRateLimitError,
+    ProviderRequestError,
     ProviderTimeoutError,
 )
 
@@ -169,6 +170,12 @@ class TestUpstreamErrorMapping:
         assert resp.status_code == status
         assert resp.json() == {"detail": detail}
         assert SECRET not in resp.text
+
+    def test_invalid_request_is_a_400_with_its_own_message(self, client, provider):
+        provider.complete.side_effect = ProviderRequestError("tool call 'x' arguments are bad")
+        resp = _post(client, messages=MESSAGES)
+        assert resp.status_code == 400
+        assert resp.json() == {"detail": "tool call 'x' arguments are bad"}
 
     def test_unexpected_exception_is_a_generic_500(self, client, provider):
         provider.complete.side_effect = RuntimeError(SECRET)

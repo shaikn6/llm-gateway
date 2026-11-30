@@ -27,6 +27,7 @@ from src.providers.base import (
     ProviderAuthError,
     ProviderError,
     ProviderRateLimitError,
+    ProviderRequestError,
     ProviderTimeoutError,
 )
 
@@ -49,15 +50,23 @@ _FINISH_REASONS = {
 }
 
 
-def _tool_input(arguments) -> dict:
+def _tool_input(arguments, name: str = "") -> dict:
     """OpenAI sends tool-call arguments as a JSON string; Anthropic needs an object."""
     if isinstance(arguments, dict):
         return arguments
-    try:
-        parsed = json.loads(arguments) if arguments else {}
-    except (TypeError, ValueError):
+    if not arguments:
         return {}
-    return parsed if isinstance(parsed, dict) else {}
+    try:
+        parsed = json.loads(arguments)
+    except (TypeError, ValueError) as exc:
+        raise ProviderRequestError(
+            f"Tool call {name!r} arguments are not valid JSON", provider="anthropic"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ProviderRequestError(
+            f"Tool call {name!r} arguments must be a JSON object", provider="anthropic"
+        )
+    return parsed
 
 
 def _convert_messages(
@@ -94,12 +103,14 @@ def _convert_messages(
         if role == "assistant" and msg.tool_calls:
             tool_use_blocks = []
             for tc in msg.tool_calls:
+                function = tc.get("function", {})
+                tool_name = function.get("name", "")
                 tool_use_blocks.append(
                     {
                         "type": "tool_use",
                         "id": tc.get("id", ""),
-                        "name": tc.get("function", {}).get("name", ""),
-                        "input": _tool_input(tc.get("function", {}).get("arguments", {})),
+                        "name": tool_name,
+                        "input": _tool_input(function.get("arguments", {}), tool_name),
                     }
                 )
             messages.append({"role": "assistant", "content": tool_use_blocks})
@@ -199,6 +210,7 @@ class AnthropicProvider(LLMProvider):
         kwargs = self._build_kwargs(request)
         completion_id = f"chatcmpl-{uuid.uuid4().hex}"
         model = request.model
+        stop_reason: str | None = None
 
         try:
             async with self._client.messages.stream(**kwargs) as stream:
@@ -217,6 +229,9 @@ class AnthropicProvider(LLMProvider):
                                     )
                                 ],
                             )
+                        elif event.type == "message_delta":
+                            # The stop reason arrives here, before message_stop.
+                            stop_reason = getattr(event.delta, "stop_reason", None) or stop_reason
                         elif event.type == "message_stop":
                             yield ChatCompletionChunk(
                                 id=completion_id,
@@ -225,7 +240,7 @@ class AnthropicProvider(LLMProvider):
                                     StreamChoice(
                                         index=0,
                                         delta=ChoiceDelta(),
-                                        finish_reason="stop",
+                                        finish_reason=_FINISH_REASONS.get(stop_reason, "stop"),
                                     )
                                 ],
                             )

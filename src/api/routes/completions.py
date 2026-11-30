@@ -15,7 +15,7 @@ from src.config import settings
 from src.middleware.metrics import metrics
 from src.middleware.usage_tracker import request_cost_usd
 from src.models.schemas import MAX_OUTPUT_TOKENS, ChatCompletionRequest, ChatMessage
-from src.providers.base import ProviderError, ProviderTimeoutError
+from src.providers.base import ProviderError, ProviderRequestError, ProviderTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +128,9 @@ async def create_completion(
     except ProviderTimeoutError as e:
         logger.warning("upstream timeout provider=%s", e.provider)
         raise HTTPException(status_code=504, detail="Upstream provider timed out") from e
+    except ProviderRequestError as e:
+        # The caller's own input could not be translated; the message is safe to show.
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except ProviderError as e:
         # Upstream status and message stay in the logs; callers get a generic 502.
         logger.warning(

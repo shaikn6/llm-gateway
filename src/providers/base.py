@@ -24,6 +24,17 @@ class ProviderError(Exception):
         self.provider = provider
 
 
+class ProviderRequestError(ProviderError):
+    """Raised when the caller's request cannot be translated for the provider.
+
+    The message describes the caller's own input, so the API layer returns it
+    as a 400 instead of masking it as an upstream failure.
+    """
+
+    def __init__(self, message: str, provider: str = "unknown"):
+        super().__init__(message, status_code=400, provider=provider)
+
+
 class ProviderRateLimitError(ProviderError):
     """Raised when the upstream provider returns a rate limit error."""
 
