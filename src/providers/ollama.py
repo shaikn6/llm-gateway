@@ -75,6 +75,8 @@ class OllamaProvider(LLMProvider):
 
         data = resp.json()
         content = data.get("message", {}).get("content", "")
+        prompt_tokens = data.get("prompt_eval_count", 0)
+        completion_tokens = data.get("eval_count", 0)
         return ChatCompletionResponse(
             id=f"chatcmpl-{uuid.uuid4().hex}",
             model=request.model,
@@ -85,7 +87,11 @@ class OllamaProvider(LLMProvider):
                     finish_reason="stop",
                 )
             ],
-            usage=UsageInfo(),
+            usage=UsageInfo(
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=prompt_tokens + completion_tokens,
+            ),
         )
 
     async def stream(self, request: ChatCompletionRequest) -> AsyncIterator[ChatCompletionChunk]:

@@ -11,9 +11,10 @@ from src.providers.anthropic import AnthropicProvider
 
 
 class TestGatewayRouterInit:
-    def test_initializes_anthropic_provider(self):
+    def test_anthropic_provider_built_on_first_use(self):
         router = GatewayRouter(anthropic_key="sk-ant-test", openai_key="sk-openai-test")
-        assert isinstance(router._anthropic, AnthropicProvider)
+        assert router._anthropic is None
+        assert isinstance(router.route("claude-3-haiku-20240307"), AnthropicProvider)
 
     def test_openai_not_initialized_at_startup(self):
         router = GatewayRouter(anthropic_key="sk-ant-test", openai_key="sk-openai-test")
