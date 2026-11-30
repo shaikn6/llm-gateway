@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
@@ -39,11 +40,31 @@ ANTHROPIC_MODELS: dict[str, int] = {
 }
 
 
+# Anthropic stop_reason -> OpenAI finish_reason; unknown values fall back to "stop".
+_FINISH_REASONS = {
+    "end_turn": "stop",
+    "stop_sequence": "stop",
+    "max_tokens": "length",
+    "tool_use": "tool_calls",
+}
+
+
+def _tool_input(arguments) -> dict:
+    """OpenAI sends tool-call arguments as a JSON string; Anthropic needs an object."""
+    if isinstance(arguments, dict):
+        return arguments
+    try:
+        parsed = json.loads(arguments) if arguments else {}
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _convert_messages(
     request: ChatCompletionRequest,
 ) -> tuple[str | None, list[dict]]:
     """Extract system prompt and convert messages to Anthropic format."""
-    system_prompt: str | None = None
+    system_parts: list[str] = []
     messages: list[dict] = []
 
     for msg in request.messages:
@@ -51,7 +72,7 @@ def _convert_messages(
         content = msg.content or ""
 
         if role == "system":
-            system_prompt = content if isinstance(content, str) else str(content)
+            system_parts.append(content if isinstance(content, str) else str(content))
             continue
 
         if role == "tool":
@@ -78,7 +99,7 @@ def _convert_messages(
                         "type": "tool_use",
                         "id": tc.get("id", ""),
                         "name": tc.get("function", {}).get("name", ""),
-                        "input": tc.get("function", {}).get("arguments", {}),
+                        "input": _tool_input(tc.get("function", {}).get("arguments", {})),
                     }
                 )
             messages.append({"role": "assistant", "content": tool_use_blocks})
@@ -91,7 +112,7 @@ def _convert_messages(
         else:
             messages.append({"role": anthropic_role, "content": str(content)})
 
-    return system_prompt, messages
+    return ("\n\n".join(system_parts) or None), messages
 
 
 class AnthropicProvider(LLMProvider):
@@ -168,7 +189,7 @@ class AnthropicProvider(LLMProvider):
                 Choice(
                     index=0,
                     message=ChoiceMessage(role="assistant", content=content_text),
-                    finish_reason=resp.stop_reason or "stop",
+                    finish_reason=_FINISH_REASONS.get(resp.stop_reason, "stop"),
                 )
             ],
             usage=usage,
