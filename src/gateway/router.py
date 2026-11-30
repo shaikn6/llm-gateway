@@ -14,7 +14,8 @@ class GatewayRouter:
         openai_key: str = "",
         ollama_base_url: str = OLLAMA_DEFAULT_URL,
     ):
-        self._anthropic = AnthropicProvider(api_key=anthropic_key)
+        self._anthropic_key = anthropic_key
+        self._anthropic = None
         self._openai_key = openai_key
         self._openai = None
         self._ollama_base_url = ollama_base_url
@@ -33,4 +34,8 @@ class GatewayRouter:
             if self._openai is None:
                 self._openai = OpenAIProvider(api_key=self._openai_key)
             return self._openai
+        # Lazy like the others: AnthropicProvider raises without a key, which would
+        # otherwise fail every request, including ones routed to OpenAI or Ollama.
+        if self._anthropic is None:
+            self._anthropic = AnthropicProvider(api_key=self._anthropic_key)
         return self._anthropic
