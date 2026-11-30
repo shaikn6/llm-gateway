@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
@@ -46,7 +47,7 @@ class MaxBodySizeMiddleware:
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > self._max_bytes:
-                    raise _BodyTooLarge
+                    raise _BodyTooLarge(self._max_bytes)
             return message
 
         try:
@@ -55,9 +56,7 @@ class MaxBodySizeMiddleware:
             await self._reject(send)
 
     async def _reject(self, send: Send) -> None:
-        body = json.dumps(
-            {"detail": f"Request body exceeds the {self._max_bytes}-byte limit"}
-        ).encode()
+        body = json.dumps({"detail": _detail(self._max_bytes)}).encode()
         await send(
             {
                 "type": "http.response.start",
@@ -71,5 +70,17 @@ class MaxBodySizeMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-class _BodyTooLarge(Exception):
-    """Internal signal that the streamed body passed the cap."""
+def _detail(max_bytes: int) -> str:
+    return f"Request body exceeds the {max_bytes}-byte limit"
+
+
+class _BodyTooLarge(HTTPException):
+    """Signal that the streamed body passed the cap.
+
+    An HTTPException so that frameworks which read the body (FastAPI turns any
+    other error into a 400) re-raise it and answer 413; the middleware itself
+    still answers 413 when nothing upstream handles it.
+    """
+
+    def __init__(self, max_bytes: int) -> None:
+        super().__init__(status_code=413, detail=_detail(max_bytes))

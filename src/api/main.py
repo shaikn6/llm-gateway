@@ -33,8 +33,12 @@ async def lifespan(app):
 
 
 app = FastAPI(title="LLM Gateway", version=__version__, lifespan=lifespan)
-app.add_middleware(AuditMiddleware)
+# The last middleware added is the outermost. The body cap goes innermost,
+# directly in front of the routes: if audit (a BaseHTTPMiddleware) sat between
+# them it would wrap the cap's error in an ExceptionGroup and FastAPI would
+# answer 400 instead of 413. Audit now also logs requests rejected by the cap.
 app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.max_body_bytes)
+app.add_middleware(AuditMiddleware)
 app.include_router(completions_router)
 app.include_router(experiments_router)
 app.include_router(usage_router)
