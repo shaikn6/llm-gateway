@@ -19,7 +19,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-semantic = ["chromadb>=1.5,<2"]
+# tokenizers 1.0.0 dropped Tokenizer.enable_truncation, which chromadb's default embedder still calls
+# (chroma-core/chroma#8097); drop the cap once chromadb supports tokenizers 1.x.
+semantic = ["chromadb>=1.5,<2", "tokenizers<1"]
 bench = ["matplotlib>=3.8", "numpy>=1.26"]
 dev = [
     "pytest>=8.2",
